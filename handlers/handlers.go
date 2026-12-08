@@ -61,6 +61,7 @@ func GetToken(c fiber.Ctx) error {
 		log.Println(err)
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create token")
 	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
 	return c.SendString(token.Value)
 }
 

@@ -32,6 +32,13 @@ func validateConfig() error {
 		return errors.New("PGSQL_MAX_OPEN_CONNS must be a positive integer")
 	}
 
+	switch mode := sslMode(os.Getenv("PGSQL_CONN_STR")); mode {
+	case "verify-full", "verify-ca", "require":
+	default:
+		return fmt.Errorf(
+			"PGSQL_CONN_STR must set sslmode=verify-full (or verify-ca/require), got %q", mode)
+	}
+
 	assetHost, err := url.Parse(os.Getenv("ASSET_HOST"))
 	if err != nil || assetHost.Host == "" ||
 		(assetHost.Scheme != "http" && assetHost.Scheme != "https") {
@@ -39,4 +46,20 @@ func validateConfig() error {
 	}
 
 	return nil
+}
+
+// sslMode reads sslmode from a URL or keyword/value DSN; empty means unset
+func sslMode(dsn string) string {
+	if parsed, err := url.Parse(dsn); err == nil && parsed.Scheme != "" {
+		return parsed.Query().Get("sslmode")
+	}
+
+	for _, field := range strings.Fields(dsn) {
+		key, value, ok := strings.Cut(field, "=")
+		if ok && strings.EqualFold(key, "sslmode") {
+			return strings.Trim(value, `'"`)
+		}
+	}
+
+	return ""
 }

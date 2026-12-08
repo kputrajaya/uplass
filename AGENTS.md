@@ -90,7 +90,7 @@ INSERT INTO apps (app_key, app_secret) VALUES ('the-app-key', '$2a$12$...');
 Copy `.env.example` to `.env` (gitignored) and fill:
 
 ```
-PGSQL_CONN_STR          # postgres://user:pass@host:port/dbname
+PGSQL_CONN_STR          # postgres://user:pass@host:port/dbname?sslmode=verify-full (required)
 PGSQL_MAX_OPEN_CONNS    # integer, e.g. 10
 AWS_BUCKET              # bucket name
 AWS_REGION              # e.g. ap-southeast-1

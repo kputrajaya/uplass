@@ -38,6 +38,7 @@ func openGDB() *gorm.DB {
 	}
 	sdb.SetMaxOpenConns(maxOpenConns)
 	sdb.SetMaxIdleConns(maxOpenConns)
+	sdb.SetConnMaxIdleTime(1 * time.Minute)
 	// Recycle connections so TLS handshakes and DB-side failovers stay fresh
 	sdb.SetConnMaxLifetime(5 * time.Minute)
 

@@ -1,7 +1,6 @@
 package utils
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"io"
@@ -82,8 +81,15 @@ func UploadToS3(fileHeader *multipart.FileHeader, prefix string) (string, error)
 	}
 	defer file.Close()
 
-	data, err := io.ReadAll(file)
-	if err != nil {
+	// Sniff the first block for the content type, then rewind and stream the
+	// file: the whole upload must not be copied into memory a second time
+	head := make([]byte, 512)
+	n, err := io.ReadFull(file, head)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return "", err
+	}
+	head = head[:n]
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
 
@@ -91,10 +97,11 @@ func UploadToS3(fileHeader *multipart.FileHeader, prefix string) (string, error)
 	defer cancel()
 
 	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:      aws.String(bucket),
-		Key:         aws.String(filePath),
-		Body:        bytes.NewReader(data),
-		ContentType: aws.String(http.DetectContentType(data)),
+		Bucket:        aws.String(bucket),
+		Key:           aws.String(filePath),
+		Body:          file,
+		ContentLength: aws.Int64(fileHeader.Size),
+		ContentType:   aws.String(http.DetectContentType(head)),
 	})
 	if err != nil {
 		return "", err

@@ -51,13 +51,50 @@ func TestValidateConfig(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("accepted sslmode", func(t *testing.T) {
+		urls := []string{
+			"postgres://user:pass@host:5432/db?sslmode=verify-full",
+			"postgres://user:pass@host:5432/db?sslmode=verify-ca",
+			"postgres://user:pass@host:5432/db?sslmode=require",
+			"host=host port=5432 user=user password=pass dbname=db sslmode=verify-full",
+		}
+		for _, dsn := range urls {
+			t.Run(dsn, func(t *testing.T) {
+				setValidConfig(t)
+				t.Setenv("PGSQL_CONN_STR", dsn)
+				if err := validateConfig(); err != nil {
+					t.Fatalf("validateConfig() = %v, want nil", err)
+				}
+			})
+		}
+	})
+
+	t.Run("rejected sslmode", func(t *testing.T) {
+		urls := []string{
+			"postgres://user:pass@host:5432/db",
+			"postgres://user:pass@host:5432/db?sslmode=disable",
+			"postgres://user:pass@host:5432/db?sslmode=prefer",
+			"postgres://user:pass@host:5432/db?sslmode=allow",
+			"host=host dbname=db",
+		}
+		for _, dsn := range urls {
+			t.Run(dsn, func(t *testing.T) {
+				setValidConfig(t)
+				t.Setenv("PGSQL_CONN_STR", dsn)
+				if err := validateConfig(); err == nil {
+					t.Fatalf("validateConfig() = nil, want an error for %q", dsn)
+				}
+			})
+		}
+	})
 }
 
 func setValidConfig(t *testing.T) {
 	t.Helper()
 
 	settings := map[string]string{
-		"PGSQL_CONN_STR":       "postgres://user:pass@host:5432/db",
+		"PGSQL_CONN_STR":       "postgres://user:pass@host:5432/db?sslmode=verify-full",
 		"PGSQL_MAX_OPEN_CONNS": "10",
 		"AWS_BUCKET":           "bucket",
 		"AWS_REGION":           "ap-southeast-1",
