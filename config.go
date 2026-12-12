@@ -33,10 +33,9 @@ func validateConfig() error {
 	}
 
 	switch mode := sslMode(os.Getenv("PGSQL_CONN_STR")); mode {
-	case "verify-full", "verify-ca", "require":
+	case "verify-full":
 	default:
-		return fmt.Errorf(
-			"PGSQL_CONN_STR must set sslmode=verify-full (or verify-ca/require), got %q", mode)
+		return fmt.Errorf("PGSQL_CONN_STR must set sslmode=verify-full, got %q", mode)
 	}
 
 	assetHost, err := url.Parse(os.Getenv("ASSET_HOST"))

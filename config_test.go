@@ -55,8 +55,6 @@ func TestValidateConfig(t *testing.T) {
 	t.Run("accepted sslmode", func(t *testing.T) {
 		urls := []string{
 			"postgres://user:pass@host:5432/db?sslmode=verify-full",
-			"postgres://user:pass@host:5432/db?sslmode=verify-ca",
-			"postgres://user:pass@host:5432/db?sslmode=require",
 			"host=host port=5432 user=user password=pass dbname=db sslmode=verify-full",
 		}
 		for _, dsn := range urls {
@@ -76,6 +74,8 @@ func TestValidateConfig(t *testing.T) {
 			"postgres://user:pass@host:5432/db?sslmode=disable",
 			"postgres://user:pass@host:5432/db?sslmode=prefer",
 			"postgres://user:pass@host:5432/db?sslmode=allow",
+			"postgres://user:pass@host:5432/db?sslmode=verify-ca",
+			"postgres://user:pass@host:5432/db?sslmode=require",
 			"host=host dbname=db",
 		}
 		for _, dsn := range urls {
