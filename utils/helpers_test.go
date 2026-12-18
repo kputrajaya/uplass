@@ -82,14 +82,6 @@ func TestRandomString(t *testing.T) {
 		}
 	})
 
-	t.Run("successive calls differ", func(t *testing.T) {
-		first := RandomString(50)
-		second := RandomString(50)
-		if first == second {
-			t.Fatalf("two RandomString calls returned the same value: %q", first)
-		}
-	})
-
 	t.Run("values are unique", func(t *testing.T) {
 		seen := make(map[string]struct{}, 1000)
 		for i := 0; i < 1000; i++ {
