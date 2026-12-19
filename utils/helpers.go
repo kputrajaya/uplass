@@ -3,14 +3,16 @@ package utils
 import (
 	"context"
 	"crypto/rand"
+	"errors"
+	"fmt"
 	"io"
-	"log"
 	"mime/multipart"
 	"net/http"
 	"os"
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -26,6 +28,32 @@ const (
 )
 
 var filenameUnsafeChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
+// Only media may be uploaded: the asset host serves these files back, so
+// text/html (or anything else the browser will execute) must never land there.
+var allowedContentTypes = map[string]bool{
+	"image/png":  true,
+	"image/jpeg": true,
+	"image/gif":  true,
+	"image/webp": true,
+	"image/avif": true,
+	"video/mp4":  true,
+	"video/webm": true,
+	"audio/mpeg": true,
+	"audio/ogg":  true,
+	"audio/wav":  true,
+}
+
+func DetectContentType(head []byte) (string, error) {
+	contentType := http.DetectContentType(head)
+	if i := strings.IndexByte(contentType, ';'); i >= 0 {
+		contentType = contentType[:i]
+	}
+	if !allowedContentTypes[contentType] {
+		return "", fmt.Errorf("unsupported content type %q", contentType)
+	}
+	return contentType, nil
+}
 
 // HashSecret is bcrypt, salt embedded in the hash
 func HashSecret(secret string) (string, error) {
@@ -72,7 +100,10 @@ func SafeFilename(name string) string {
 
 // UploadToS3 returns the stored path; build URLs from it, not from the request
 func UploadToS3(fileHeader *multipart.FileHeader, prefix string) (string, error) {
-	client, bucket := s3Target()
+	target, err := loadS3()
+	if err != nil {
+		return "", err
+	}
 	filePath := prefix + SafeFilename(fileHeader.Filename)
 
 	file, err := fileHeader.Open()
@@ -93,15 +124,20 @@ func UploadToS3(fileHeader *multipart.FileHeader, prefix string) (string, error)
 		return "", err
 	}
 
+	contentType, err := DetectContentType(head)
+	if err != nil {
+		return "", err
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:        aws.String(bucket),
+	_, err = target.client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket:        aws.String(target.bucket),
 		Key:           aws.String(filePath),
 		Body:          file,
 		ContentLength: aws.Int64(fileHeader.Size),
-		ContentType:   aws.String(http.DetectContentType(head)),
+		ContentType:   aws.String(contentType),
 	})
 	if err != nil {
 		return "", err
@@ -109,13 +145,19 @@ func UploadToS3(fileHeader *multipart.FileHeader, prefix string) (string, error)
 	return filePath, nil
 }
 
-func s3Target() (*s3.Client, string) {
-	bucket := os.Getenv("AWS_BUCKET")
-	region := os.Getenv("AWS_REGION")
-	accessKey := os.Getenv("AWS_ACCESS_KEY")
-	secretKey := os.Getenv("AWS_SECRET_KEY")
+type s3Target struct {
+	client *s3.Client
+	bucket string
+}
+
+// Built once per process: constructing the client and its credential provider
+// per upload wastes work, and a config fault must fail the request rather than
+// kill the process.
+func newS3Target() (s3Target, error) {
+	bucket, region := os.Getenv("AWS_BUCKET"), os.Getenv("AWS_REGION")
+	accessKey, secretKey := os.Getenv("AWS_ACCESS_KEY"), os.Getenv("AWS_SECRET_KEY")
 	if bucket == "" || region == "" || accessKey == "" || secretKey == "" {
-		log.Fatal("Invalid AWS settings")
+		return s3Target{}, errors.New("invalid AWS settings")
 	}
 
 	client := s3.NewFromConfig(aws.Config{
@@ -128,5 +170,7 @@ func s3Target() (*s3.Client, string) {
 		}
 	})
 
-	return client, bucket
+	return s3Target{client: client, bucket: bucket}, nil
 }
+
+var loadS3 = sync.OnceValues(newS3Target)
