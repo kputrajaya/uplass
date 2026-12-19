@@ -1,12 +1,15 @@
 package main
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var requiredSettings = []string{
@@ -32,10 +35,8 @@ func validateConfig() error {
 		return errors.New("PGSQL_MAX_OPEN_CONNS must be a positive integer")
 	}
 
-	switch mode := sslMode(os.Getenv("PGSQL_CONN_STR")); mode {
-	case "verify-full":
-	default:
-		return fmt.Errorf("PGSQL_CONN_STR must set sslmode=verify-full, got %q", mode)
+	if err := validateVerifiedTLS(os.Getenv("PGSQL_CONN_STR")); err != nil {
+		return err
 	}
 
 	assetHost, err := url.Parse(os.Getenv("ASSET_HOST"))
@@ -47,18 +48,27 @@ func validateConfig() error {
 	return nil
 }
 
-// sslMode reads sslmode from a URL or keyword/value DSN; empty means unset
-func sslMode(dsn string) string {
-	if parsed, err := url.Parse(dsn); err == nil && parsed.Scheme != "" {
-		return parsed.Query().Get("sslmode")
+// validateVerifiedTLS parses the DSN exactly as pgx does at runtime and
+// requires verified TLS for every primary and fallback connection candidate
+func validateVerifiedTLS(dsn string) error {
+	cfg, err := pgconn.ParseConfig(dsn)
+	if err != nil {
+		return fmt.Errorf("PGSQL_CONN_STR is invalid: %w", err)
 	}
-
-	for _, field := range strings.Fields(dsn) {
-		key, value, ok := strings.Cut(field, "=")
-		if ok && strings.EqualFold(key, "sslmode") {
-			return strings.Trim(value, `'"`)
+	if !isVerifiedTLS(cfg.TLSConfig) {
+		return errors.New("PGSQL_CONN_STR must use sslmode=verify-full")
+	}
+	for _, fallback := range cfg.Fallbacks {
+		if !isVerifiedTLS(fallback.TLSConfig) {
+			return errors.New("PGSQL_CONN_STR must use sslmode=verify-full")
 		}
 	}
+	return nil
+}
 
-	return ""
+func isVerifiedTLS(cfg *tls.Config) bool {
+	return cfg != nil &&
+		!cfg.InsecureSkipVerify &&
+		cfg.VerifyPeerCertificate == nil &&
+		cfg.ServerName != ""
 }

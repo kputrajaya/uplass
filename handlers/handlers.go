@@ -19,11 +19,14 @@ const (
 	FileSizeMax     = 10 * 1024 * 1024
 	TokenExpiryHour = 3
 	dbTimeout       = 10 * time.Second
+	maxSecretChecks = 4
+	dummySecretHash = `$2a$12$V07iIO/3fMOEElQRZUm2H.u42ot43pawCyA3QNnhoExiPNJtatjC6`
 )
 
 var (
-	getGDB     = utils.GetGDB
-	uploadToS3 = utils.UploadToS3
+	getGDB      = utils.GetGDB
+	uploadToS3  = utils.UploadToS3
+	secretSlots = make(chan struct{}, maxSecretChecks)
 )
 
 func Ping(c fiber.Ctx) error {
@@ -46,13 +49,14 @@ func GetToken(c fiber.Ctx) error {
 	app := models.App{}
 	err := db.Select("id", "app_secret").Where("app_key = ?", body.AppKey).Take(&app).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
+		checkSecret(dummySecretHash, body.AppSecret)
 		return fiber.NewError(fiber.StatusBadRequest, "App is not valid")
 	}
 	if err != nil {
 		log.Println(err)
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to validate app")
 	}
-	if !utils.VerifySecret(app.AppSecret, body.AppSecret) {
+	if !checkSecret(app.AppSecret, body.AppSecret) {
 		return fiber.NewError(fiber.StatusBadRequest, "App is not valid")
 	}
 
@@ -80,6 +84,12 @@ func UploadAsset(c fiber.Ctx) error {
 	}
 	if fileHeader.Size > FileSizeMax {
 		return fiber.NewError(fiber.StatusBadRequest, "File is too large")
+	}
+	if err := utils.ValidateUpload(fileHeader); err != nil {
+		if errors.Is(err, utils.ErrUnsupportedFileType) {
+			return fiber.NewError(fiber.StatusBadRequest, "File type is not allowed")
+		}
+		return fiber.NewError(fiber.StatusBadRequest, "File is not valid")
 	}
 
 	db, cancel := requestDB(c)
@@ -121,4 +131,10 @@ func UploadAsset(c fiber.Ctx) error {
 func requestDB(c fiber.Ctx) (*gorm.DB, context.CancelFunc) {
 	ctx, cancel := context.WithTimeout(c.Context(), dbTimeout)
 	return getGDB().WithContext(ctx), cancel
+}
+
+func checkSecret(stored, candidate string) bool {
+	secretSlots <- struct{}{}
+	defer func() { <-secretSlots }()
+	return utils.VerifySecret(stored, candidate)
 }

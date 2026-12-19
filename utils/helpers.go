@@ -6,7 +6,6 @@ import (
 	"io"
 	"log"
 	"mime/multipart"
-	"net/http"
 	"os"
 	"path"
 	"regexp"
@@ -88,7 +87,10 @@ func UploadToS3(fileHeader *multipart.FileHeader, prefix string) (string, error)
 	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
 		return "", err
 	}
-	head = head[:n]
+	contentType, disposition, err := classifyUpload(fileHeader.Filename, head[:n])
+	if err != nil {
+		return "", err
+	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
@@ -96,13 +98,17 @@ func UploadToS3(fileHeader *multipart.FileHeader, prefix string) (string, error)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
+	input := &s3.PutObjectInput{
 		Bucket:        aws.String(bucket),
 		Key:           aws.String(filePath),
 		Body:          file,
 		ContentLength: aws.Int64(fileHeader.Size),
-		ContentType:   aws.String(http.DetectContentType(head)),
-	})
+		ContentType:   aws.String(contentType),
+	}
+	if disposition != "" {
+		input.ContentDisposition = aws.String(disposition)
+	}
+	_, err = client.PutObject(ctx, input)
 	if err != nil {
 		return "", err
 	}

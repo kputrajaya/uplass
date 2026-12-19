@@ -163,6 +163,29 @@ func TestUploadAssetRejectsBadRequests(t *testing.T) {
 		expectMessage(t, doUpload(t, app, "some-token", "big.bin", content),
 			fiber.StatusBadRequest, "File is too large")
 	})
+
+	t.Run("active content rejected before token claim", func(t *testing.T) {
+		f := newFixture(t, nil)
+		content := []byte("<!doctype html><script>alert(1)</script>")
+		expectMessage(t, doUpload(t, f.app, f.token.Value, "pic.png", content),
+			fiber.StatusBadRequest, "File type is not allowed")
+		if f.upload.called {
+			t.Fatal("S3 upload must not run for an unsupported file type")
+		}
+		stored := models.Token{}
+		if err := f.db.First(&stored, f.token.ID).Error; err != nil {
+			t.Fatalf("load token: %v", err)
+		}
+		if stored.Used {
+			t.Fatal("invalid file type must not burn the token")
+		}
+	})
+
+	t.Run("active extension rejected", func(t *testing.T) {
+		f := newFixture(t, nil)
+		expectMessage(t, doUpload(t, f.app, f.token.Value, "evil.html", []byte("hello")),
+			fiber.StatusBadRequest, "File type is not allowed")
+	})
 }
 
 func TestUploadAsset(t *testing.T) {

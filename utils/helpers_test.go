@@ -2,6 +2,7 @@ package utils
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -196,9 +197,11 @@ func TestUploadToS3(t *testing.T) {
 		var gotPath string
 		var gotBody []byte
 		var gotContentType string
+		var gotDisposition string
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotPath = r.URL.Path
 			gotContentType = r.Header.Get("Content-Type")
+			gotDisposition = r.Header.Get("Content-Disposition")
 			gotBody, _ = io.ReadAll(r.Body)
 			w.WriteHeader(http.StatusOK)
 		}))
@@ -222,6 +225,16 @@ func TestUploadToS3(t *testing.T) {
 		}
 		if !strings.HasPrefix(gotContentType, "text/plain") {
 			t.Fatalf("content type = %q, want text/plain*", gotContentType)
+		}
+		if gotDisposition != `attachment; filename="pic.png"` {
+			t.Fatalf("content disposition = %q, want attachment for non-media type", gotDisposition)
+		}
+	})
+
+	t.Run("rejects active content", func(t *testing.T) {
+		header := fileHeader(t, "page.html", []byte("<!doctype html><script>alert(1)</script>"))
+		if _, err := UploadToS3(header, "app-key/"); !errors.Is(err, ErrUnsupportedFileType) {
+			t.Fatalf("UploadToS3() error = %v, want ErrUnsupportedFileType", err)
 		}
 	})
 
