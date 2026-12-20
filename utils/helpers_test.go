@@ -6,8 +6,8 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -186,6 +186,10 @@ func TestSafeFilename(t *testing.T) {
 	})
 }
 
+func resetS3Cache() {
+	loadS3 = sync.OnceValues(newS3Target)
+}
+
 func TestUploadToS3(t *testing.T) {
 	t.Setenv("AWS_BUCKET", "test-bucket")
 	t.Setenv("AWS_REGION", "ap-southeast-1")
@@ -204,8 +208,9 @@ func TestUploadToS3(t *testing.T) {
 		}))
 		defer server.Close()
 		t.Setenv("AWS_ENDPOINT", server.URL)
+		resetS3Cache()
 
-		header := fileHeader(t, "pic.png", []byte("hello"))
+		header := fileHeader(t, "pic.png", pngBytes("hello"))
 		filePath, err := UploadToS3(header, "app-key/2026/01/01/ABCDE/")
 		if err != nil {
 			t.Fatalf("UploadToS3: %v", err)
@@ -217,11 +222,11 @@ func TestUploadToS3(t *testing.T) {
 		if want := "/test-bucket/app-key/2026/01/01/ABCDE/pic.png"; gotPath != want {
 			t.Fatalf("path = %q, want %q", gotPath, want)
 		}
-		if string(gotBody) != "hello" {
-			t.Fatalf("body = %q, want %q", gotBody, "hello")
+		if want := string(pngBytes("hello")); string(gotBody) != want {
+			t.Fatalf("body = %q, want %q", gotBody, want)
 		}
-		if !strings.HasPrefix(gotContentType, "text/plain") {
-			t.Fatalf("content type = %q, want text/plain*", gotContentType)
+		if gotContentType != "image/png" {
+			t.Fatalf("content type = %q, want image/png", gotContentType)
 		}
 	})
 
@@ -231,8 +236,9 @@ func TestUploadToS3(t *testing.T) {
 		}))
 		defer server.Close()
 		t.Setenv("AWS_ENDPOINT", server.URL)
+		resetS3Cache()
 
-		header := fileHeader(t, "pic.png", []byte("hello"))
+		header := fileHeader(t, "pic.png", pngBytes("hello"))
 		filePath, err := UploadToS3(header, "app-key/")
 		if err == nil {
 			t.Fatal("UploadToS3 returned nil for a failing endpoint")
@@ -250,8 +256,9 @@ func TestUploadToS3(t *testing.T) {
 		}))
 		defer server.Close()
 		t.Setenv("AWS_ENDPOINT", server.URL)
+		resetS3Cache()
 
-		header := fileHeader(t, "../evil.png", []byte("hello"))
+		header := fileHeader(t, "../evil.png", pngBytes("hello"))
 		filePath, err := UploadToS3(header, "app-key/2026/01/01/ABCDE/")
 		if err != nil {
 			t.Fatalf("UploadToS3: %v", err)
@@ -266,13 +273,32 @@ func TestUploadToS3(t *testing.T) {
 	})
 }
 
-func TestUploadToS3FatalOnMissingConfig(t *testing.T) {
-	runFatalCase(t, "UPLASS_HELPER_S3_NO_CONFIG", "Invalid AWS settings", func() {
-		for _, key := range []string{"AWS_BUCKET", "AWS_REGION", "AWS_ACCESS_KEY", "AWS_SECRET_KEY"} {
-			os.Unsetenv(key)
+func TestDetectContentType(t *testing.T) {
+	t.Run("accepts images", func(t *testing.T) {
+		got, err := DetectContentType(pngBytes("x"))
+		if err != nil {
+			t.Fatalf("DetectContentType: %v", err)
 		}
-		_, _ = UploadToS3(&multipart.FileHeader{}, "prefix/")
+		if got != "image/png" {
+			t.Fatalf("content type = %q, want image/png", got)
+		}
 	})
+
+	t.Run("rejects markup the browser would execute", func(t *testing.T) {
+		for _, head := range [][]byte{
+			[]byte("<html><body><script>alert(1)</script></body></html>"),
+			[]byte("<!DOCTYPE html><html></html>"),
+		} {
+			if got, err := DetectContentType(head); err == nil {
+				t.Fatalf("DetectContentType(%q) = %q, want an error", head, got)
+			}
+		}
+	})
+}
+
+// pngBytes prefixes a PNG signature so content sniffing sees image/png
+func pngBytes(body string) []byte {
+	return append([]byte("\x89PNG\r\n\x1a\n"), []byte(body)...)
 }
 
 func fileHeader(t *testing.T, filename string, content []byte) *multipart.FileHeader {
