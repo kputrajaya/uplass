@@ -297,16 +297,26 @@ func TestDetectContentType(t *testing.T) {
 	})
 
 	t.Run("accepts reference and text formats", func(t *testing.T) {
-		for _, name := range []string{
-			"note.txt", "doc.md", "cfg.yaml", "cfg.yml", "cfg.toml", "data.json",
-			"rows.csv", "app.ini", "app.conf", "run.log", "feed.xml",
-		} {
+		cases := map[string]string{
+			"note.txt":  "text/plain; charset=utf-8",
+			"app.ini":   "text/plain; charset=utf-8",
+			"app.conf":  "text/plain; charset=utf-8",
+			"run.log":   "text/plain; charset=utf-8",
+			"cfg.toml":  "text/plain; charset=utf-8",
+			"feed.xml":  "text/plain; charset=utf-8",
+			"doc.md":    "text/markdown; charset=utf-8",
+			"cfg.yaml":  "application/yaml; charset=utf-8",
+			"cfg.yml":   "application/yaml; charset=utf-8",
+			"data.json": "application/json; charset=utf-8",
+			"rows.csv":  "text/csv; charset=utf-8",
+		}
+		for name, want := range cases {
 			got, err := DetectContentType(name)
 			if err != nil {
 				t.Fatalf("DetectContentType(%q): %v", name, err)
 			}
-			if got != "text/plain; charset=utf-8" {
-				t.Fatalf("DetectContentType(%q) = %q", name, got)
+			if got != want {
+				t.Fatalf("DetectContentType(%q) = %q, want %q", name, got, want)
 			}
 		}
 	})

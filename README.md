@@ -54,6 +54,10 @@ Uplass stores the file as given and does not scan, transform, or set
 `.svg` or `.xml`, configure your asset host or app to deliver those as
 attachments (or with a restrictive CSP).
 
+The stored `Content-Type` comes from the extension: `image/*`, `video/*`,
+`audio/*`, `application/json`, `application/yaml`, `application/pdf`,
+`text/markdown`, `text/csv`, `text/plain` for the rest.
+
 ## Built With
 
 - [Go Fiber](https://gofiber.io/)
