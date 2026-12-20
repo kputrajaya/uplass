@@ -2,6 +2,7 @@ package utils
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -210,7 +211,7 @@ func TestUploadToS3(t *testing.T) {
 		t.Setenv("AWS_ENDPOINT", server.URL)
 		resetS3Cache()
 
-		header := fileHeader(t, "pic.png", pngBytes("hello"))
+		header := fileHeader(t, "pic.png", []byte("hello"))
 		filePath, err := UploadToS3(header, "app-key/2026/01/01/ABCDE/")
 		if err != nil {
 			t.Fatalf("UploadToS3: %v", err)
@@ -222,8 +223,8 @@ func TestUploadToS3(t *testing.T) {
 		if want := "/test-bucket/app-key/2026/01/01/ABCDE/pic.png"; gotPath != want {
 			t.Fatalf("path = %q, want %q", gotPath, want)
 		}
-		if want := string(pngBytes("hello")); string(gotBody) != want {
-			t.Fatalf("body = %q, want %q", gotBody, want)
+		if string(gotBody) != "hello" {
+			t.Fatalf("body = %q, want %q", gotBody, "hello")
 		}
 		if gotContentType != "image/png" {
 			t.Fatalf("content type = %q, want image/png", gotContentType)
@@ -238,7 +239,7 @@ func TestUploadToS3(t *testing.T) {
 		t.Setenv("AWS_ENDPOINT", server.URL)
 		resetS3Cache()
 
-		header := fileHeader(t, "pic.png", pngBytes("hello"))
+		header := fileHeader(t, "pic.png", []byte("hello"))
 		filePath, err := UploadToS3(header, "app-key/")
 		if err == nil {
 			t.Fatal("UploadToS3 returned nil for a failing endpoint")
@@ -258,7 +259,7 @@ func TestUploadToS3(t *testing.T) {
 		t.Setenv("AWS_ENDPOINT", server.URL)
 		resetS3Cache()
 
-		header := fileHeader(t, "../evil.png", pngBytes("hello"))
+		header := fileHeader(t, "../evil.png", []byte("hello"))
 		filePath, err := UploadToS3(header, "app-key/2026/01/01/ABCDE/")
 		if err != nil {
 			t.Fatalf("UploadToS3: %v", err)
@@ -274,31 +275,55 @@ func TestUploadToS3(t *testing.T) {
 }
 
 func TestDetectContentType(t *testing.T) {
-	t.Run("accepts images", func(t *testing.T) {
-		got, err := DetectContentType(pngBytes("x"))
-		if err != nil {
-			t.Fatalf("DetectContentType: %v", err)
+	t.Run("accepts media by extension", func(t *testing.T) {
+		cases := map[string]string{
+			"pic.png":  "image/png",
+			"pic.webp": "image/webp",
+			"pic.heic": "image/heic",
+			"pic.svg":  "image/svg+xml",
+			"song.mp3": "audio/mpeg",
+			"clip.mp4": "video/mp4",
+			"doc.pdf":  "application/pdf",
 		}
-		if got != "image/png" {
-			t.Fatalf("content type = %q, want image/png", got)
-		}
-	})
-
-	t.Run("rejects markup the browser would execute", func(t *testing.T) {
-		for _, head := range [][]byte{
-			[]byte("<html><body><script>alert(1)</script></body></html>"),
-			[]byte("<!DOCTYPE html><html></html>"),
-		} {
-			if got, err := DetectContentType(head); err == nil {
-				t.Fatalf("DetectContentType(%q) = %q, want an error", head, got)
+		for name, want := range cases {
+			got, err := DetectContentType(name)
+			if err != nil {
+				t.Fatalf("DetectContentType(%q): %v", name, err)
+			}
+			if got != want {
+				t.Fatalf("DetectContentType(%q) = %q, want %q", name, got, want)
 			}
 		}
 	})
-}
 
-// pngBytes prefixes a PNG signature so content sniffing sees image/png
-func pngBytes(body string) []byte {
-	return append([]byte("\x89PNG\r\n\x1a\n"), []byte(body)...)
+	t.Run("accepts reference and text formats", func(t *testing.T) {
+		for _, name := range []string{
+			"note.txt", "doc.md", "cfg.yaml", "cfg.yml", "cfg.toml", "data.json",
+			"rows.csv", "app.ini", "app.conf", "run.log", "feed.xml",
+		} {
+			got, err := DetectContentType(name)
+			if err != nil {
+				t.Fatalf("DetectContentType(%q): %v", name, err)
+			}
+			if got != "text/plain; charset=utf-8" {
+				t.Fatalf("DetectContentType(%q) = %q", name, got)
+			}
+		}
+	})
+
+	t.Run("ignores extension case", func(t *testing.T) {
+		if got, err := DetectContentType("PIC.PNG"); err != nil || got != "image/png" {
+			t.Fatalf("got %q, %v", got, err)
+		}
+	})
+
+	t.Run("rejects unknown extensions", func(t *testing.T) {
+		for _, name := range []string{"evil.html", "evil.htm", "evil.exe", "noext", "evil.php", "evil.sh"} {
+			if _, err := DetectContentType(name); !errors.Is(err, ErrUnsupportedType) {
+				t.Fatalf("DetectContentType(%q) err = %v, want ErrUnsupportedType", name, err)
+			}
+		}
+	})
 }
 
 func fileHeader(t *testing.T, filename string, content []byte) *multipart.FileHeader {

@@ -5,9 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"mime/multipart"
-	"net/http"
 	"os"
 	"path"
 	"regexp"
@@ -29,28 +27,43 @@ const (
 
 var filenameUnsafeChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
-// Only media may be uploaded: the asset host serves these files back, so
-// text/html (or anything else the browser will execute) must never land there.
-var allowedContentTypes = map[string]bool{
-	"image/png":  true,
-	"image/jpeg": true,
-	"image/gif":  true,
-	"image/webp": true,
-	"image/avif": true,
-	"video/mp4":  true,
-	"video/webm": true,
-	"audio/mpeg": true,
-	"audio/ogg":  true,
-	"audio/wav":  true,
+// The extension decides the stored Content-Type; the bytes are not inspected.
+var allowedExtensions = map[string]string{
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".avif": "image/avif",
+	".heic": "image/heic",
+	".svg":  "image/svg+xml",
+	".mp4":  "video/mp4",
+	".webm": "video/webm",
+	".mp3":  "audio/mpeg",
+	".ogg":  "audio/ogg",
+	".wav":  "audio/wav",
+	".txt":  "text/plain; charset=utf-8",
+	".md":   "text/plain; charset=utf-8",
+	".yaml": "text/plain; charset=utf-8",
+	".yml":  "text/plain; charset=utf-8",
+	".toml": "text/plain; charset=utf-8",
+	".json": "text/plain; charset=utf-8",
+	".csv":  "text/plain; charset=utf-8",
+	".ini":  "text/plain; charset=utf-8",
+	".conf": "text/plain; charset=utf-8",
+	".log":  "text/plain; charset=utf-8",
+	".xml":  "text/plain; charset=utf-8",
+	".pdf":  "application/pdf",
 }
 
-func DetectContentType(head []byte) (string, error) {
-	contentType := http.DetectContentType(head)
-	if i := strings.IndexByte(contentType, ';'); i >= 0 {
-		contentType = contentType[:i]
-	}
-	if !allowedContentTypes[contentType] {
-		return "", fmt.Errorf("unsupported content type %q", contentType)
+// ErrUnsupportedType is returned for files that must not be stored.
+var ErrUnsupportedType = errors.New("unsupported file type")
+
+func DetectContentType(name string) (string, error) {
+	ext := strings.ToLower(path.Ext(name))
+	contentType, ok := allowedExtensions[ext]
+	if !ok {
+		return "", fmt.Errorf("%w: %q", ErrUnsupportedType, ext)
 	}
 	return contentType, nil
 }
@@ -112,19 +125,7 @@ func UploadToS3(fileHeader *multipart.FileHeader, prefix string) (string, error)
 	}
 	defer file.Close()
 
-	// Sniff the first block for the content type, then rewind and stream the
-	// file: the whole upload must not be copied into memory a second time
-	head := make([]byte, 512)
-	n, err := io.ReadFull(file, head)
-	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
-		return "", err
-	}
-	head = head[:n]
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return "", err
-	}
-
-	contentType, err := DetectContentType(head)
+	contentType, err := DetectContentType(fileHeader.Filename)
 	if err != nil {
 		return "", err
 	}

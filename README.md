@@ -36,6 +36,22 @@ response = requests.post(url, data=data, files=files)
 image_url = response.text
 ```
 
+## Accepted file types
+
+Only the extension is validated; the request is rejected with `400` otherwise.
+Uploads are not scanned.
+
+| Kind | Extensions |
+| --- | --- |
+| Image | `.png` `.jpg` `.jpeg` `.gif` `.webp` `.avif` `.heic` `.svg` |
+| Video | `.mp4` `.webm` |
+| Audio | `.mp3` `.ogg` `.wav` |
+| Text | `.txt` `.md` `.yaml` `.yml` `.toml` `.json` `.csv` `.ini` `.conf` `.log` `.xml` |
+| Document | `.pdf` |
+
+`image/svg+xml` and `.xml` are scriptable, so serve the asset host with
+`Content-Disposition: attachment` (or a restrictive CSP) for those types.
+
 ## Built With
 
 - [Go Fiber](https://gofiber.io/)

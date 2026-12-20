@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ncruces/go-sqlite3/gormlite"
 	"github.com/gofiber/fiber/v3"
 	"github.com/kputrajaya/uplass/models"
 	"github.com/kputrajaya/uplass/utils"
+	"github.com/ncruces/go-sqlite3/gormlite"
 	"gorm.io/gorm"
 )
 
