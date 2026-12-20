@@ -65,7 +65,7 @@ func GetToken(c fiber.Ctx) error {
 	return c.SendString(token.Value)
 }
 
-// UploadAsset spends the token before uploading: a failed upload burns it
+// UploadAsset spends the token before uploading: a rejected type or a failed upload burns it
 func UploadAsset(c fiber.Ctx) error {
 	tokenValue := c.FormValue("token")
 	if tokenValue == "" {
