@@ -108,6 +108,9 @@ func UploadAsset(c fiber.Ctx) error {
 	// Object path: <app_key>/YYYY/MM/DD/<10 random chars>/<filename>
 	prefix := app.AppKey + time.Now().Format("/2006/01/02/") + utils.RandomString(10) + "/"
 	filePath, err := uploadToS3(fileHeader, prefix)
+	if errors.Is(err, utils.ErrUnsupportedType) {
+		return fiber.NewError(fiber.StatusBadRequest, "File type is not allowed")
+	}
 	if err != nil {
 		log.Println(err)
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to upload asset")

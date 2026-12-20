@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"regexp"
 	"strings"
@@ -162,6 +163,14 @@ func TestUploadAssetRejectsBadRequests(t *testing.T) {
 		content := bytes.Repeat([]byte{'a'}, FileSizeMax+1)
 		expectMessage(t, doUpload(t, app, "some-token", "big.bin", content),
 			fiber.StatusBadRequest, "File is too large")
+	})
+
+	t.Run("disallowed file type", func(t *testing.T) {
+		f := newFixture(t, nil)
+		stubUpload(t, fmt.Errorf("%w: %q", utils.ErrUnsupportedType, ".html"))
+
+		expectMessage(t, doUpload(t, f.app, f.token.Value, "page.html", []byte("<html></html>")),
+			fiber.StatusBadRequest, "File type is not allowed")
 	})
 }
 
