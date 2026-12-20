@@ -49,8 +49,10 @@ Uploads are not scanned.
 | Text | `.txt` `.md` `.yaml` `.yml` `.toml` `.json` `.csv` `.ini` `.conf` `.log` `.xml` |
 | Document | `.pdf` |
 
-`image/svg+xml` and `.xml` are scriptable, so serve the asset host with
-`Content-Disposition: attachment` (or a restrictive CSP) for those types.
+Uplass stores the file as given and does not scan, transform, or set
+`Content-Disposition` on it. Serving policy is the caller's: if you accept
+`.svg` or `.xml`, configure your asset host or app to deliver those as
+attachments (or with a restrictive CSP).
 
 ## Built With
 
